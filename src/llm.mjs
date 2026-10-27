@@ -121,6 +121,8 @@ export function buildAssessmentPrompt(result, evidence) {
     "4. Penalize uncertainty, uninspected critical surfaces, weak validation, fragile setup, and hidden blast radius.",
     "5. Do not reward the mere presence of files, MCP configuration, agent docs, tests, or CI. Judge usefulness and credibility.",
     "6. A 6 means agent-assisted work with recurring human steering. A 9 means normal work is independently operable. A 10 requires empirical benchmark evidence and therefore cannot be established here.",
+    "6b. Score SEC from agentSurface and capabilities: unsafe committed agent config (bypass permissions, unrestricted shell allow, remote-fetching hooks, inline secrets) or live env files are hard caps; scoped allow/deny rules, pinned MCP servers, secret scanning, pinned CI actions, and written off-limits actions earn credit. Absent agent config is neutral, unsafe agent config is not.",
+    "6c. Judge for long-horizon, parallel, headless agents: credit non-interactive setup, fast scoped tests, hermetic test isolation, and review gates on agent PRs; do not credit instruction-file length.",
     "7. Use 0.5 score increments. Every 9+ category needs at least two strong, non-conflicting evidence citations.",
     `8. Return every requested category exactly once: ${expectedCodes.join(", ")}.`,
     "",

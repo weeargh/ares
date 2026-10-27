@@ -24,7 +24,7 @@ enforces score gates deterministically.
 
 ## What ARES Scores
 
-ARES scores 10 categories:
+ARES scores 11 categories:
 
 - `MRC`: Context & Intent
 - `NAV`: Navigability & Discoverability
@@ -36,6 +36,7 @@ ARES scores 10 categories:
 - `ERR`: Diagnostics & Recoverability
 - `CICD`: Automated Feedback Loops
 - `AGT`: Agent Guidance & Guardrails
+- `SEC`: Agent Security & Blast Radius
 
 Each category produces:
 
@@ -60,7 +61,7 @@ The `offset` and `scale` differ by category.
 
 ### Step 2: Apply Repo-Type Weights
 
-ARES then applies repo-type weights to the 10 category scores:
+ARES then applies repo-type weights to the 11 category scores:
 
 ```text
 weighted_overall_score =
@@ -124,6 +125,7 @@ Some analyzers use size class to soften or strengthen recommendations.
 | ERR | 0.85 | 0.80 | 0.80 | 0.90 | 1.00 | 0.90 |
 | CICD | 0.95 | 0.75 | 0.85 | 1.00 | 1.10 | 1.00 |
 | AGT | 1.15 | 1.10 | 1.10 | 1.15 | 1.15 | 1.20 |
+| SEC | 1.00 | 0.85 | 0.90 | 1.05 | 1.15 | 1.10 |
 
 Interpretation:
 
@@ -152,6 +154,7 @@ These are the current normalization formulas after summing impacts.
 | ERR | `clamp((impact_sum + 1.5) * 1.0)` |
 | CICD | `clamp((impact_sum + 1) * 1.1)` |
 | AGT | `clamp((impact_sum) * 1.15)` |
+| SEC | `clamp((impact_sum + 3) * 1.0)` |
 
 Where `clamp` means:
 
@@ -503,6 +506,45 @@ Normalization:
 ```text
 score = clamp((impact_sum) * 1.15)
 ```
+
+### SEC: Agent Security & Blast Radius
+
+Measures what an unattended agent could leak or run from a clean checkout.
+Detection is shared with the `/ares` snapshot through
+`skills/ares/scripts/agent-surface.mjs`, which emits only booleans, counts, and
+paths, never config values.
+
+Signals:
+
+- Unsafe committed agent config (`bypassPermissions` default, unrestricted
+  `Bash` allow, hooks that fetch or pipe remote code, inline MCP secrets):
+  - `-2` per flag
+  - `+1` if none
+- Tracked `.claude/settings.local.json`: `-0.5`
+- MCP servers launched via `npx`/`uvx`/`bunx` without a pinned version:
+  `-0.5` each, max `-1.5`
+- Permission deny rules:
+  - `+1.5` if they cover secret-bearing paths
+  - `+0.75` if present but not covering secrets
+- Sandbox settings or `PreToolUse` guard hooks: `+0.5`
+- Env hygiene:
+  - `-2` if live `.env` files are tracked
+  - `+1` if `.gitignore` excludes `.env`
+- CI (when workflows exist):
+  - explicit `permissions:`: `+0.5`
+  - at least 80% of third-party actions pinned to a commit SHA: `+0.5`
+  - `pull_request_target`: `-1`
+  - secret scanning (gitleaks, trufflehog, detect-secrets, ggshield): `+1`
+- Lockfile: `+1` if present, `-0.5` if absent
+- Dependency automation: `+0.5`
+- Agent doc states security or destructive-action boundaries: `+0.5`
+- `SECURITY.md`: `+0.25`
+
+LLM-mode gates (`src/gates.mjs`):
+
+- Unsafe committed agent config: `SEC <= 4.0`, overall `<= 6.5`
+- Live env files present and not git-ignored: `SEC <= 3.0`, overall `<= 6.0`
+- `SEC < 5.0`: overall `<= 7.0`
 
 ## Monorepos
 

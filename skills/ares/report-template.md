@@ -27,6 +27,7 @@ run, test, and modify this repo safely.
 - **Source inspected:** `<files>`
 - **Tests inspected:** `<files or none found>`
 - **Automation/CI inspected:** `<files or none found>`
+- **Security surface inspected:** `<settings permissions/hooks, MCP config, .gitignore, CI workflow permissions>`
 - **Agent guidance & tooling inspected:** `<instruction files (AGENTS.md/CLAUDE.md), MCP config, .claude/ toolkit, permission/guardrail settings — or none found>`
 - **Sensitive files intentionally excluded:** `<files/patterns or none>`
 - **Git hotspots inspected:** `<files or none available>`
@@ -61,6 +62,17 @@ If the repository is too small or lacks enough evidence, state that explicitly.
 | ERR | `<score>` | `<why>` | `<observed or inferred>` |
 | CICD | `<score>` | `<why>` | `<observed or inferred>` |
 | AGT | `<score>` | `<why>` | `<observed or inferred>` |
+| SEC | `<score>` | `<why>` | `<observed or inferred>` |
+
+## Agent Security & Autonomy
+
+- **Red flags:** `<unsafe agent config, tracked secrets, remote-fetching hooks, or none found>`
+- **Permission policy:** `<allow/deny/ask scope and whether secrets are denied, or none committed>`
+- **MCP and plugins:** `<servers, pinning, credential handling, or none>`
+- **CI supply chain:** `<token permissions, action pinning, pull_request_target, secret scanning>`
+- **Prompt-injection exposure:** `<where untrusted text reaches an agent with write or secret access, or none found>`
+- **Headless setup:** `<non-interactive setup path and cloud-agent environment, or what blocks it>`
+- **Parallel safety:** `<hermetic tests, ports, databases, shared state>`
 
 ## Strengths
 

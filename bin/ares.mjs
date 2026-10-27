@@ -107,6 +107,7 @@ if (
     ERR   Diagnostics & Recoverability
     CICD  Automated Feedback Loops
     AGT   Agent Guidance & Guardrails
+    SEC   Agent Security & Blast Radius
 
   ${"\x1b[1m"}Examples:${"\x1b[0m"}
     ares install-skill

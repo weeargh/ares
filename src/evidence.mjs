@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { extname, posix } from "node:path";
+import { inspectAgentSurface } from "../skills/ares/scripts/agent-surface.mjs";
 import {
   classifyFile,
   countLines,
@@ -90,6 +91,7 @@ export function collectEvidence(result, options = {}) {
   const readmePath = files.find((file) => /^readme(?:\.[^/]+)?$/i.test(file));
   const readme = readmePath ? readFile(repoPath, readmePath) || "" : "";
   const agentFiles = files.filter((file) => AGENT_GUIDANCE_PATTERN.test(file));
+  const agentSurface = inspectAgentSurface(repoPath, files);
   const scripts = packageJson?.scripts || {};
   const gitHotspots = collectGitHotspots(repoPath, files);
   const contradictions = findContradictions({
@@ -128,6 +130,14 @@ export function collectEvidence(result, options = {}) {
       runPath: detectRunPath(files, packageJson, readme, result.repoType),
       ci: classified.ci.length > 0,
       agentGuidance: agentFiles.length > 0,
+      unsafeAgentConfig: agentSurface.unsafeConfig,
+      // Present and not git-ignored; walkRepo honors .gitignore.
+      liveEnvFiles: allFiles
+        .filter((file) =>
+          /(^|\/)\.env(\.(local|production|prod|development|dev))?$/.test(file),
+        )
+        .slice(0, 5),
+      autonomyEnvironment: agentSurface.autonomyEnvironment,
       lockfile: files.some((file) =>
         /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|go\.sum)$/.test(
           file,
@@ -150,6 +160,7 @@ export function collectEvidence(result, options = {}) {
     },
     coverage: buildCoverage(classified, excerpts, sizeClass),
     agentGuidance: agentFiles,
+    agentSurface,
     topology,
     gitHotspots,
     contradictions,

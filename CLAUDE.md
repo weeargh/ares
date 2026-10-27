@@ -29,6 +29,9 @@ than the core product.
 - `src/report.mjs`: terminal, markdown, and JSON report rendering
 - `src/analyzers/*.mjs`: category-specific heuristics
 - `skills/ares/`: bundled Claude Code skill, rubric, template, and helper scripts
+- `skills/ares/scripts/agent-surface.mjs`: agent-surface security and autonomy
+  detection shared by the `/ares` snapshot and `src/evidence.mjs`/`src/analyzers/sec.mjs`;
+  it must stay dependency-free and emit only booleans, counts, and paths
 - `test/*.test.mjs`: regression tests
 - `test/fixtures/*.json`: fixture definitions for synthetic repo scans
 - `scripts/smoke-cli.mjs`: CLI smoke test used in CI

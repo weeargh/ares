@@ -11,6 +11,7 @@ const CATEGORY_CODES = [
   "ERR",
   "CICD",
   "AGT",
+  "SEC",
 ];
 export const KNOWN_REPO_TYPES = [
   "auto",
@@ -33,6 +34,7 @@ const PROFILE_WEIGHTS = {
     ERR: 0.85,
     CICD: 0.95,
     AGT: 1.15,
+    SEC: 1.0,
   }),
   cli: makeWeights({
     MRC: 1.25,
@@ -45,6 +47,7 @@ const PROFILE_WEIGHTS = {
     ERR: 0.8,
     CICD: 0.75,
     AGT: 1.1,
+    SEC: 0.85,
   }),
   library: makeWeights({
     MRC: 1.15,
@@ -57,6 +60,7 @@ const PROFILE_WEIGHTS = {
     ERR: 0.8,
     CICD: 0.85,
     AGT: 1.1,
+    SEC: 0.9,
   }),
   app: makeWeights({
     MRC: 1.15,
@@ -69,6 +73,7 @@ const PROFILE_WEIGHTS = {
     ERR: 0.9,
     CICD: 1.0,
     AGT: 1.15,
+    SEC: 1.05,
   }),
   service: makeWeights({
     MRC: 1.15,
@@ -81,6 +86,7 @@ const PROFILE_WEIGHTS = {
     ERR: 1.0,
     CICD: 1.1,
     AGT: 1.15,
+    SEC: 1.15,
   }),
   monorepo: makeWeights({
     MRC: 1.15,
@@ -93,6 +99,7 @@ const PROFILE_WEIGHTS = {
     ERR: 0.9,
     CICD: 1.0,
     AGT: 1.2,
+    SEC: 1.1,
   }),
 };
 

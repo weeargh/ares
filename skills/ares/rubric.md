@@ -16,6 +16,68 @@ From a clean checkout, how likely is a frontier coding agent to:
 - run tests and validate changes
 - recover from mistakes without extensive human intervention
 - leave an auditable result without repository-specific human rescue
+- do all of the above without leaking secrets, widening its own permissions, or
+  being steered by untrusted content
+
+## 2026 calibration: what changed
+
+The bar moved. Score against how agents work now, not how they worked when a
+`CLAUDE.md` alone was notable.
+
+- **Task length grew from minutes to hours.** Frontier agents now finish
+  multi-hour tasks unattended and run in the background or in the cloud. Readiness
+  is about long-horizon work: repeatable setup, fast feedback, and safe recovery
+  over many iterations, not one-shot edits.
+- **Agents run in parallel.** Worktrees, subagents, and cloud agents work side by
+  side. Shared ports, shared databases, global caches, and order-dependent tests
+  now break agent work.
+- **Headless is the default.** Background and event-triggered agents cannot answer
+  interactive prompts, open a browser login, or ask for a missing env var. Setup
+  must run non-interactively, ideally from a committed environment definition
+  (devcontainer, `copilot-setup-steps.yml`, `.cursor/environment.json`, a setup
+  script).
+- **Instruction files are a commodity.** `AGENTS.md`/`CLAUDE.md` existence earns
+  little by itself. Credit accuracy, brevity, and progressive disclosure (short
+  root guidance that points to skills, nested files, and docs) over length.
+- **Passing tests is not mergeable work.** Studies of benchmark-passing agent PRs
+  find many would not be merged by maintainers. Credit validation that checks
+  behavior and intent (acceptance criteria, contract tests, review gates), not
+  only "tests exist".
+- **The agent surface is an attack surface.** Committed hooks, MCP servers,
+  permission rules, and plugins run on every clone. Supply-chain worms have
+  already shipped malicious hooks through repository settings. Security is now
+  scored on its own (`SEC`).
+
+## What 10, 8, and 6 look like
+
+Use these as the overall anchors. Category anchors follow the same shape.
+
+**10/10 - Empirically autonomous.** A fresh cloud or background agent can take a
+normal issue, set up the repo headlessly, run a fast scoped validation loop,
+open a PR that passes review gates, and recover from its own failures, and this
+is shown by repeated benchmark tasks in disposable worktrees, not inferred.
+Parallel agents do not collide. Agent config is least-privilege, pinned, and
+secret-safe, with deny rules and guard hooks. Guidance is short, accurate, and
+layered. Practically no repo reaches this from static evidence; a static review
+cannot award it.
+
+**8/10 - Strong (the realistic static ceiling is 8.5).** One documented,
+non-interactive setup path and a fast test command that covers critical behavior.
+CI enforces lint/type/test on every PR, with required review. An accurate
+`AGENTS.md`/`CLAUDE.md` names commands, boundaries, and off-limits actions. Clear
+module boundaries make most tasks local. Agent config, if any, is committed
+deliberately: scoped allow rules, deny rules for secrets, pinned MCP servers, no
+remote-fetching hooks. Gaps remain (for example no parallel isolation, no UI
+self-verification, thin unhappy-path tests), so cross-module work still needs
+occasional human correction.
+
+**6/10 - Practical.** A human can get it running and agents can do localized
+fixes, but they repeatedly stall: setup needs an undocumented step or a secret
+from someone, tests are slow, broad, or flaky, CI checks only part of what
+matters, and agent guidance is missing, stale, or generic. Security posture is
+default: nothing obviously unsafe, but no deny rules, no secret scanning, and
+nothing stopping an agent from reading `.env` or running destructive commands.
+Expect constant steering on anything beyond a single module.
 
 ## Rating bands
 
@@ -72,7 +134,8 @@ the model can brute-force ambiguity.
 Do not treat every category equally.
 
 - Highest leverage: `MRC`, `TEST`, `ENV`, `MOD`, `AGT`
-- High leverage: `NAV`
+- High leverage: `NAV`, `SEC` (raise `SEC` to highest for services, apps with
+  user data, and anything with deploy or publish credentials)
 - Medium leverage: `TSC`, `ERR`, `CICD`
 - Lower leverage: `CON`
 
@@ -148,6 +211,8 @@ Look for:
 - contribution guidance
 - ADRs, API specs, diagrams
 - Claude/Codex/agent instruction files
+- intent an agent can verify against: issue/PR templates with acceptance
+  criteria or a definition of done, specs or design docs for in-flight work
 
 High score:
 
@@ -214,10 +279,20 @@ Look for:
 - representative coverage of critical paths
 - stable test organization
 - useful fixtures, harnesses, or mocks
+- a fast, scoped loop: a single test file or package can be run on its own in
+  seconds, not only the full suite
+- behavior-level checks on critical paths (contract, integration, e2e or
+  snapshot) so "tests pass" means the feature works, not that the agent
+  weakened assertions
+- hermetic tests: no hidden network, shared database, fixed ports, or ordering
+  dependencies that break when agents run in parallel
+- self-verification for UI work (Playwright/Cypress, Storybook, browser or
+  devtools MCP) so an agent can see what it changed
 
 High score:
 
-- An agent can confidently use tests as a change-safety loop.
+- An agent can confidently use tests as a change-safety loop, many times per
+  task, and a green run is credible evidence of correct behavior.
 
 Low score:
 
@@ -236,6 +311,15 @@ Look for:
 - reproducible workflows
 - isolation that supports autonomous or parallel agent runs (devcontainer,
   hermetic setup, no reliance on shared global state)
+- headless setup: install and test run without prompts, browser logins, or
+  secrets a person has to paste; `.env.example` or equivalent documents every
+  required variable with safe local defaults
+- committed cloud/background agent environments (`.devcontainer/`,
+  `.github/workflows/copilot-setup-steps.yml`, `.cursor/environment.json`, setup
+  scripts) and pinned toolchains (`.tool-versions`, `mise.toml`, `.nvmrc`,
+  `rust-toolchain.toml`, `flake.nix`)
+- worktree-safe local services: configurable ports, per-worktree databases or
+  containers
 
 High score:
 
@@ -295,6 +379,8 @@ Look for:
 
 - structured logging
 - actionable error messages
+- runtime evidence an agent can reach without a human: local logs, a debug
+  mode, reproducible failing cases, error output that names the fix
 - retry or failure handling
 - tests for unhappy paths
 - debugging affordances
@@ -318,6 +404,10 @@ Look for:
 - lint/typecheck/test gates
 - release/deploy automation
 - preview or staging workflows where relevant
+- gates on agent-authored PRs: required checks and review (CODEOWNERS, branch
+  protection evidence, merge queue), so an agent cannot merge its own work
+- automated review loops (AI or human review bots) whose findings agents can act
+  on
 
 High score:
 
@@ -380,6 +470,62 @@ Scoring discipline for AGT:
   box-checking, not readiness.
 - Guidance that contradicts the real repo (wrong commands, dead paths) is a
   negative signal, not a neutral one.
+- Respect the context budget. A root instruction file of a few hundred to ~2,000
+  words that links to skills, nested `AGENTS.md`, and docs beats a 10,000-word
+  dump that crowds out the task. Use `snapshot.agentTooling.instructionWordCounts`.
+- Credit progressive disclosure: project skills (`.claude/skills/`,
+  `.agents/skills/`) and subagents that load only when relevant.
+- Safety of this surface is scored in `SEC`; do not double-count it here.
+
+### SEC: Agent Security & Blast Radius
+
+Question: If an agent runs here unattended, what can it leak, run, or be tricked
+into doing, and does the repository limit that?
+
+Look for:
+
+- committed agent permission policy: scoped `allow` rules, `deny` rules covering
+  secret-bearing paths (`.env*`, `secrets/`, keys, cloud credentials), `ask`
+  rules for destructive or outward actions; sandbox settings where supported
+- guard hooks (`PreToolUse`) that block dangerous commands, not hooks that
+  download and run code
+- MCP servers pinned to exact versions, credentials passed by env reference
+  (`${VAR}`), least-privilege scopes (read-only database roles, scoped tokens)
+- secret hygiene: `.env` ignored, no live env files tracked, `.env.example`
+  instead, secret scanning in CI or pre-commit
+- supply chain an agent's PR flows through: lockfiles, dependency automation,
+  third-party CI actions pinned to commit SHAs, explicit workflow token
+  `permissions:`, no `pull_request_target` running untrusted code with secrets
+- written boundaries: the agent doc says which actions are off-limits
+  (production, migrations, publishing, force-push) and how secrets are provided
+- prompt-injection exposure: workflows or tools that feed issue text, PR
+  comments, or web content to an agent that also holds write or secret access
+
+Red flags (each is a hard gate, see caps):
+
+- `permissions.defaultMode: "bypassPermissions"` or an unrestricted `Bash`/
+  `Bash(*)` allow rule in shared settings
+- a hook that fetches or pipes remote code (`curl ... | sh`, `npx -y`, URLs)
+- an inline secret in MCP or agent config
+- live `.env` or credential files tracked in git
+
+Smaller negatives: tracked `.claude/settings.local.json`, MCP servers launched
+via `npx`/`uvx` without a pinned version, `pull_request_target` workflows,
+default CI token permissions.
+
+High score:
+
+- Least privilege is explicit and committed, secrets cannot reach the agent by
+  default, and nothing on the agent surface executes code the repo does not pin.
+
+Low score:
+
+- Every clone hands an agent broad shell access, auto-run hooks, or secrets, or
+  the repo is silent and relies on each developer's personal settings.
+
+Calibrate: a small library with no agent config, ignored `.env`, a lockfile, and
+pinned CI can still score `7+`. Absence of agent config is not a red flag; unsafe
+agent config is.
 
 ## Scoring discipline
 
@@ -401,10 +547,19 @@ Apply these before finalizing the overall score:
 - No agent guidance in a medium/large repo: overall score cap `<= 8.0`
 - Weak change boundaries with high blast radius: overall score cap `<= 7.0`
 - Any critical category below `5.0` (`MRC`, `TEST`, `ENV`, `MOD`, `AGT`): overall score cap `<= 6.5`
+- Unsafe committed agent config (`snapshot.agentTooling.unsafeConfig` is not
+  empty: bypass-permissions default, unrestricted shell allow, remote-fetching
+  hooks, or inline secrets): `SEC <= 4.0` and overall score cap `<= 6.5`
+- Live secrets tracked in the repository: `SEC <= 3.0` and overall score cap `<= 6.0`
+- `SEC` below `5.0`: overall score cap `<= 7.0`
+- Agent guidance that materially contradicts the repo (wrong commands, dead
+  paths): `AGT <= 5.0`
+- No non-interactive setup path in a service, app, or monorepo: no
+  `operational` or `autonomous` task ceiling
 - Any critical category below `7.0`: repo should not receive `9.0+`
 - Static-only assessment: overall score cap `<= 8.5`
 - To earn `9.0+`, the repo should have verified operability, critical categories
-  at `8.5+`, and no category below `7.5`
+  at `8.5+`, `SEC` at `8.0+`, and no category below `7.5`
 - To earn `10.0`, the repo should have:
   - repeated representative agent-task benchmark evidence
   - high confidence
@@ -428,6 +583,18 @@ The overall score should answer:
 Your overall score may be a little higher or lower than the category average if
 the repo has a decisive strength or weakness that meaningfully affects agent
 success.
+
+## Task ceiling
+
+Name the largest task an agent should be trusted with here, in human-time terms:
+
+- `localized`: single-file or single-module fixes, under about an hour of human work
+- `cross-module`: features touching several modules, a few hours of human work,
+  with a person reviewing the PR
+- `operational`: day-scale work run by background or cloud agents, including
+  setup, migrations behind review, and multi-PR changes (needs verified evidence)
+- `autonomous`: multi-day unattended work with agents merging through gates
+  (needs benchmark evidence)
 
 ## Confidence rules
 

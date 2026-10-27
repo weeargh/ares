@@ -7,6 +7,7 @@ import { analyzeERR } from "./analyzers/err.mjs";
 import { analyzeMOD } from "./analyzers/mod.mjs";
 import { analyzeMRC } from "./analyzers/mrc.mjs";
 import { analyzeNAV } from "./analyzers/nav.mjs";
+import { analyzeSEC } from "./analyzers/sec.mjs";
 import { analyzeTEST } from "./analyzers/test.mjs";
 import { analyzeTSC } from "./analyzers/tsc.mjs";
 import { applyScoreWeights, detectRepoProfile } from "./profile.mjs";
@@ -77,6 +78,7 @@ export function scan(repoPath, options = {}) {
     { code: "ERR", fn: analyzeERR },
     { code: "CICD", fn: analyzeCICD },
     { code: "AGT", fn: analyzeAGT },
+    { code: "SEC", fn: analyzeSEC },
   ];
 
   const results = [];

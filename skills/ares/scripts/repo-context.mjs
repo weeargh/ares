@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { inspectAgentSurface } from "./agent-surface.mjs";
 
 const SOURCE_EXTENSIONS = new Set([
   ".c",
@@ -666,6 +667,7 @@ function summarizeAgentTooling(repoPath, files) {
     ),
   ];
   const claudeHooks = under(".claude/hooks/");
+  const surface = inspectAgentSurface(repoPath, files);
   const claudeSettings = files.filter((file) =>
     /^\.claude\/settings(\.local)?\.json$/.test(file),
   );
@@ -698,6 +700,13 @@ function summarizeAgentTooling(repoPath, files) {
       settingsPermissions,
       settingsHooks,
     },
+    crossToolSkills: surface.crossToolSkills,
+    pluginManifest: surface.pluginManifest,
+    instructionWordCounts: surface.instructionWordCounts,
+    autonomyEnvironment: surface.autonomyEnvironment,
+    guardrails: surface.guardrails,
+    riskFlags: surface.riskFlags,
+    unsafeConfig: surface.unsafeConfig,
     otherTooling: {
       cursor: files.some(
         (file) => file === ".cursorrules" || file.startsWith(".cursor/"),

@@ -57,6 +57,23 @@ export function finalizeAssessment(rawAssessment, scanResult, evidence) {
         knownEvidencePaths,
       );
       let score = normalizeScore(submitted.score, `category ${code}`);
+      const unsafeAgentConfig = evidence.capabilities?.unsafeAgentConfig || [];
+      if (
+        code === "SEC" &&
+        (evidence.capabilities?.liveEnvFiles || []).length > 0 &&
+        score > 3
+      ) {
+        score = 3;
+        appliedCaps.push(
+          "SEC capped at 3.0 because live env files are present and not git-ignored.",
+        );
+      }
+      if (code === "SEC" && unsafeAgentConfig.length > 0 && score > 4) {
+        score = 4;
+        appliedCaps.push(
+          `SEC capped at 4.0 because committed agent config is unsafe (${unsafeAgentConfig.join(", ")}).`,
+        );
+      }
       const strongEvidenceCount = citations.filter(
         (citation) => citation.path && citation.evidenceType === "observed",
       ).length;
@@ -145,6 +162,31 @@ export function finalizeAssessment(rawAssessment, scanResult, evidence) {
       overallScore,
       7,
       "Weak change boundaries create a high blast-radius risk.",
+      appliedCaps,
+    );
+  }
+
+  if ((capabilities.unsafeAgentConfig || []).length > 0) {
+    overallScore = applyCap(
+      overallScore,
+      6.5,
+      "Committed agent configuration auto-approves commands, runs remote code, or embeds secrets, so any clone hands an agent that blast radius.",
+      appliedCaps,
+    );
+  }
+  if ((capabilities.liveEnvFiles || []).length > 0) {
+    overallScore = applyCap(
+      overallScore,
+      6,
+      "Live env files are present and not git-ignored, so agents and their logs can read real secrets.",
+      appliedCaps,
+    );
+  }
+  if (categoryScores.has("SEC") && categoryScores.get("SEC") < 5) {
+    overallScore = applyCap(
+      overallScore,
+      7,
+      "Agent security posture is materially weak; autonomy would widen secret and supply-chain exposure.",
       appliedCaps,
     );
   }

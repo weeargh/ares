@@ -56,6 +56,8 @@ The Claude Code `/ares` skill is hardened to stay read-first:
 
 - it does not run repo package scripts, task runners, builds, or tests
 - it does not silently overwrite an existing installed skill on npm install
+- it reads agent config (hooks, MCP servers, plugins, setup scripts) as text
+  and never executes or connects to it
 - it excludes common secret-bearing files such as `.env*`, `.npmrc`, private
   keys, and credential-like files from model-visible evidence by default
 
@@ -136,7 +138,7 @@ ares . --json --out ares-report.json
 
 ## Rubric Categories
 
-ARES scores 10 categories:
+ARES scores 11 categories:
 
 - `MRC`: Context & Intent
 - `NAV`: Navigability & Discoverability
@@ -148,6 +150,7 @@ ARES scores 10 categories:
 - `ERR`: Diagnostics & Recoverability
 - `CICD`: Automated Feedback Loops
 - `AGT`: Agent Guidance & Guardrails
+- `SEC`: Agent Security & Blast Radius
 
 The Claude Code skill uses these categories as judgment prompts. The
 deterministic scanner uses the scoring rules in
