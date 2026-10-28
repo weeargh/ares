@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { finalizeAssessment } from "./gates.mjs";
+import { aggregateAssessments } from "./stability.mjs";
 
 const ASSESSMENT_SCHEMA_EXAMPLE = {
   overallScore: 6.5,
@@ -171,6 +172,15 @@ export function runMarkdownLLM(result, command, options = {}) {
 }
 
 export function runAssessmentLLM(result, evidence, command, options = {}) {
+  const runs = Math.min(5, Math.max(1, Number(options.runs) || 1));
+  const assessments = [];
+  for (let index = 0; index < runs; index++) {
+    assessments.push(runAssessmentOnce(result, evidence, command, options));
+  }
+  return aggregateAssessments(assessments);
+}
+
+function runAssessmentOnce(result, evidence, command, options) {
   const timeoutMs = Number(options.timeoutMs) || 180000;
   const prompt = buildAssessmentPrompt(result, evidence);
   const run = spawnSync(command, {
@@ -188,7 +198,7 @@ export function runAssessmentLLM(result, evidence, command, options = {}) {
   }
 
   const rawAssessment = parseAssessmentOutput((run.stdout || "").trim());
-  return finalizeAssessment(rawAssessment, result, evidence);
+  return finalizeAssessment(rawAssessment, result, evidence, options.runtime);
 }
 
 export function parseAssessmentOutput(output) {

@@ -705,6 +705,7 @@ function summarizeAgentTooling(repoPath, files) {
     instructionWordCounts: surface.instructionWordCounts,
     autonomyEnvironment: surface.autonomyEnvironment,
     guardrails: surface.guardrails,
+    workflows: surface.workflows,
     riskFlags: surface.riskFlags,
     unsafeConfig: surface.unsafeConfig,
     otherTooling: {

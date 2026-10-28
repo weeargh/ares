@@ -131,6 +131,7 @@ export function collectEvidence(result, options = {}) {
       ci: classified.ci.length > 0,
       agentGuidance: agentFiles.length > 0,
       unsafeAgentConfig: agentSurface.unsafeConfig,
+      injectableAgentWorkflows: agentSurface.workflows.injectableAgents,
       // Present and not git-ignored; walkRepo honors .gitignore.
       liveEnvFiles: allFiles
         .filter((file) =>
@@ -650,7 +651,7 @@ function isUsefulScript(value) {
   return !/no test specified|not implemented|exit\s+1\b/i.test(script);
 }
 
-function isSensitivePath(filePath) {
+export function isSensitivePath(filePath) {
   return SENSITIVE_PATH_PATTERNS.some((pattern) => pattern.test(filePath));
 }
 

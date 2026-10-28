@@ -98,7 +98,7 @@ process.stdin.on("end", () => {
 
     const report = readFileSync(reportPath, "utf8");
     assert.match(report, /# ARES Assessment:/);
-    assert.match(report, /\*\*Overall Score:\*\* 8\.5\/10/);
+    assert.match(report, /\*\*Overall Score:\*\* 8\.5\/10 · static/);
     assert.match(report, /LLM-judged static assessment/);
     assert.match(
       report,

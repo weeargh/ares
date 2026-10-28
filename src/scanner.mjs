@@ -11,7 +11,11 @@ import { analyzeSEC } from "./analyzers/sec.mjs";
 import { analyzeTEST } from "./analyzers/test.mjs";
 import { analyzeTSC } from "./analyzers/tsc.mjs";
 import { applyScoreWeights, detectRepoProfile } from "./profile.mjs";
-import { getRatingForScore, STATIC_ASSESSMENT_MAX } from "./ratings.mjs";
+import {
+  formatScoreWithLevel,
+  getRatingForScore,
+  STATIC_ASSESSMENT_MAX,
+} from "./ratings.mjs";
 import { classifyFile, detectLanguages, walkRepo } from "./utils.mjs";
 import { discoverWorkspacePackages } from "./workspaces.mjs";
 
@@ -177,6 +181,8 @@ export function scan(repoPath, options = {}) {
       structuralOverallScore,
     },
     overallScore,
+    evidenceLevel: "static",
+    scoreLabel: formatScoreWithLevel(overallScore, "static"),
     rawOverallScore,
     packageAverageScore,
     rating,

@@ -1,6 +1,6 @@
 {
   "name": "ares-scan",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "description": "AI-native codebase assessment for Claude Code and AI coding agents",
   "type": "module",
   "bin": {
@@ -13,7 +13,8 @@
     "format": "biome format --write .",
     "smoke": "node scripts/smoke-cli.mjs",
     "test": "node --test test/*.test.mjs",
-    "check": "npm run lint && npm test && npm run smoke"
+    "check": "npm run lint && npm test && npm run smoke",
+    "calibrate": "node scripts/calibrate.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.10"

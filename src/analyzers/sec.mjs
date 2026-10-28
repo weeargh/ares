@@ -6,7 +6,10 @@ import { fileExists, readFile } from "../utils.mjs";
 export function analyzeSEC(ctx) {
   const { repoPath, files } = ctx;
   const findings = [];
-  const { riskFlags, guardrails } = inspectAgentSurface(repoPath, files);
+  const { riskFlags, guardrails, workflows } = inspectAgentSurface(
+    repoPath,
+    files,
+  );
 
   // ── Committed agent config that auto-runs or over-grants ───────────────
   const unsafe = [
@@ -14,6 +17,10 @@ export function analyzeSEC(ctx) {
     ["wildcardShellAllow", "unrestricted Bash allow rule committed"],
     ["hooksFetchRemote", "hook command fetches or pipes remote code"],
     ["mcpInlineSecretLike", "MCP config holds an inline secret-like value"],
+    [
+      "workflowScriptInjection",
+      `untrusted event text interpolated into a shell step (${workflows.scriptInjection.join(", ")})`,
+    ],
   ].filter(([flag]) => riskFlags[flag]);
   findings.push({
     signal: "unsafe_agent_config",
@@ -24,6 +31,21 @@ export function analyzeSEC(ctx) {
         ? `Unsafe committed agent config: ${unsafe.map(([, label]) => label).join("; ")}`
         : "No unsafe committed agent config detected",
   });
+
+  if (workflows.agentWorkflows.length > 0) {
+    findings.push({
+      signal: "injectable_agent_workflows",
+      value: workflows.injectableAgents,
+      impact:
+        workflows.injectableAgents.length > 0
+          ? -Math.min(3, 1.5 * workflows.injectableAgents.length)
+          : 0.5,
+      detail:
+        workflows.injectableAgents.length > 0
+          ? `Agent workflows read untrusted issue/comment/PR text while holding write access or secrets, with no author gate: ${workflows.injectableAgents.join(", ")}`
+          : `${workflows.agentWorkflows.length} agent workflow(s) are scoped or gated against untrusted triggers`,
+    });
+  }
 
   if (riskFlags.localSettingsCommitted) {
     findings.push({
@@ -89,10 +111,10 @@ export function analyzeSEC(ctx) {
   });
 
   // ── CI supply chain an agent's PR flows through ────────────────────────
-  const workflows = files.filter((file) =>
+  const workflowFiles = files.filter((file) =>
     /^\.github\/workflows\/.+\.ya?ml$/.test(file),
   );
-  const workflowText = workflows
+  const workflowText = workflowFiles
     .map((file) => readFile(repoPath, file) || "")
     .join("\n");
   const uses = [...workflowText.matchAll(/uses:\s*([^\s#]+)/g)]
@@ -100,7 +122,7 @@ export function analyzeSEC(ctx) {
     .filter((ref) => !ref.startsWith("./") && !ref.startsWith("docker://"));
   const shaPinned = uses.filter((ref) => /@[0-9a-f]{40}$/.test(ref)).length;
 
-  if (workflows.length > 0) {
+  if (workflowFiles.length > 0) {
     findings.push({
       signal: "ci_token_scope",
       value: /(^|\n)\s*permissions:/.test(workflowText),
@@ -195,15 +217,32 @@ export function analyzeSEC(ctx) {
     (sum, finding) => sum + finding.impact,
     0,
   );
+  // Same hard limits as the LLM gates, so the scanner never outranks them.
+  const ceiling =
+    committedEnv.length > 0
+      ? 3
+      : unsafe.length > 0
+        ? 4
+        : workflows.injectableAgents.length > 0
+          ? 6
+          : 10;
   const score = Math.max(
     0,
-    Math.min(10, Math.round((totalImpact + 3) * 1.0 * 10) / 10),
+    Math.min(ceiling, Math.round((totalImpact + 3) * 1.0 * 10) / 10),
   );
 
   const recommendations = [];
   if (unsafe.length > 0)
     recommendations.push(
       "Remove auto-approving or remote-fetching agent config from the shared checkout; move personal grants to untracked settings.local.json.",
+    );
+  if (workflows.injectableAgents.length > 0)
+    recommendations.push(
+      "Gate agent workflows on author_association (OWNER/MEMBER/COLLABORATOR), drop write permissions and secrets the agent does not need, and treat issue and comment text as untrusted input.",
+    );
+  if (riskFlags.workflowScriptInjection)
+    recommendations.push(
+      "Pass untrusted event fields through env variables instead of interpolating github.event expressions into run steps.",
     );
   if (riskFlags.mcpUnpinnedPackages > 0)
     recommendations.push(

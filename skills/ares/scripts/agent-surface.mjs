@@ -15,7 +15,29 @@ export const UNSAFE_AGENT_CONFIG_FLAGS = [
   "wildcardShellAllow",
   "hooksFetchRemote",
   "mcpInlineSecretLike",
+  "workflowScriptInjection",
 ];
+
+// Triggers whose payload (issue text, comments, review bodies, fork code) can
+// be written by someone outside the project.
+const UNTRUSTED_TRIGGERS = [
+  "issues",
+  "issue_comment",
+  "pull_request_review",
+  "pull_request_review_comment",
+  "pull_request_target",
+  "discussion",
+  "discussion_comment",
+  "workflow_run",
+];
+const AGENT_ACTION_PATTERN =
+  /uses:\s*[^\s#]*(claude-code(-base)?-action|codex-action|run-gemini-cli|gemini-cli|aider|opencode|cursor-agent|copilot-swe|devin)/i;
+const AGENT_RUN_PATTERN =
+  /\b(claude\s+(-p|--print)|codex\s+exec|gemini\s+(-p|--prompt)|aider\s+--message|opencode\s+run|cursor-agent\s+-p)\b/i;
+const UNTRUSTED_EXPRESSION_PATTERN =
+  /\$\{\{\s*github\.(event\.(issue|comment|review|review_comment|pull_request|discussion|head_commit|commits|pages)[\w.[\]*]*\.(title|body|message|name|label|ref|email|default_branch)|head_ref)\b[^}]*\}\}/i;
+const AUTHOR_GATE_PATTERN =
+  /author_association|github\.actor\s*==|allowed_(users|bots|non_write_users)|github\.event\.sender\.(login|type)\s*==|contains\(\s*fromJSON\([^)]*(OWNER|MEMBER|COLLABORATOR)/i;
 
 export function inspectAgentSurface(repoPath, files) {
   const has = (path) => files.includes(path);
@@ -38,6 +60,7 @@ export function inspectAgentSurface(repoPath, files) {
     ? settings.permissions.allow.map(String)
     : [];
 
+  const workflows = inspectWorkflows(repoPath, files);
   const riskFlags = {
     // Personal settings belong in .gitignore, not in the shared checkout.
     localSettingsCommitted: has(".claude/settings.local.json"),
@@ -52,6 +75,10 @@ export function inspectAgentSurface(repoPath, files) {
     sessionStartHooks: countHooks(settings?.hooks?.SessionStart),
     mcpUnpinnedPackages: mcpServers.filter(isUnpinnedPackageServer).length,
     mcpInlineSecretLike: mcpServers.some(hasInlineSecretLikeEnv),
+    // Untrusted text interpolated straight into a shell step.
+    workflowScriptInjection: workflows.scriptInjection.length > 0,
+    // Untrusted text reaches an agent that holds write access or secrets.
+    injectableAgentWorkflows: workflows.injectableAgents.length,
   };
 
   const deny = Array.isArray(settings?.permissions?.deny)
@@ -72,6 +99,7 @@ export function inspectAgentSurface(repoPath, files) {
   return {
     riskFlags,
     guardrails,
+    workflows,
     unsafeConfig: UNSAFE_AGENT_CONFIG_FLAGS.filter((flag) => riskFlags[flag]),
     autonomyEnvironment: summarizeAutonomyEnvironment(files),
     instructionWordCounts: countInstructionWords(repoPath, files),
@@ -183,4 +211,77 @@ function readText(rootPath, filePath) {
   } catch {
     return "";
   }
+}
+
+function inspectWorkflows(repoPath, files) {
+  const result = {
+    agentWorkflows: [],
+    injectableAgents: [],
+    scriptInjection: [],
+  };
+  const workflowFiles = files.filter((file) =>
+    /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file),
+  );
+  for (const file of workflowFiles) {
+    const text = readText(repoPath, file);
+    if (!text) continue;
+    const triggers = UNTRUSTED_TRIGGERS.filter((trigger) =>
+      new RegExp(`(^|[\\s,\\[{-])${trigger}\\s*(:|,|\\]|$)`, "m").test(
+        onBlock(text),
+      ),
+    );
+    if (triggers.length > 0 && hasUntrustedRunInterpolation(text)) {
+      result.scriptInjection.push(file);
+    }
+    const usesAgent =
+      AGENT_ACTION_PATTERN.test(text) || AGENT_RUN_PATTERN.test(text);
+    if (!usesAgent) continue;
+    const writeAccess =
+      /permissions:\s*write-all/.test(text) ||
+      /^\s+(contents|pull-requests|issues|actions|packages|id-token|deployments):\s*write\b/m.test(
+        text,
+      ) ||
+      // No permissions block falls back to the repo default, often write.
+      !/(^|\n)\s*permissions:/.test(text);
+    const secrets = /\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)[A-Z0-9_]+/i.test(
+      text,
+    );
+    const gated = AUTHOR_GATE_PATTERN.test(text);
+    const entry = { file, triggers, writeAccess, secrets, gated };
+    result.agentWorkflows.push(entry);
+    if (triggers.length > 0 && (writeAccess || secrets) && !gated) {
+      result.injectableAgents.push(file);
+    }
+  }
+  return result;
+}
+
+// The workflow's trigger section, so job keys named like events do not match.
+function onBlock(text) {
+  const match = text.match(/^(on|"on"|'on'):([\s\S]*?)(?=^\S|(?![\s\S]))/m);
+  if (match) return `${match[1]}:${match[2]}`;
+  const inline = text.match(/^(on|"on"|'on'):.*$/m);
+  return inline ? inline[0] : "";
+}
+
+function hasUntrustedRunInterpolation(text) {
+  const lines = text.split("\n");
+  let runIndent = -1;
+  for (const line of lines) {
+    const indent = line.search(/\S/);
+    const runMatch = line.match(/^(\s*)(-\s+)?run:\s*(.*)$/);
+    if (runMatch) {
+      runIndent = runMatch[1].length + (runMatch[2] ? runMatch[2].length : 0);
+      if (UNTRUSTED_EXPRESSION_PATTERN.test(runMatch[3])) return true;
+      continue;
+    }
+    if (runIndent >= 0) {
+      if (indent !== -1 && indent <= runIndent) {
+        runIndent = -1;
+      } else if (UNTRUSTED_EXPRESSION_PATTERN.test(line)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }

@@ -13,6 +13,7 @@ than the core product.
 - `npm test`
 - `npm run smoke`
 - `npm run check`
+- `npm run calibrate` (add `-- --repos` to include pinned public repos; needs network)
 - `node bin/ares.mjs install-skill`
 - `node bin/ares.mjs . --md --out ares-report.md`
 
@@ -32,6 +33,11 @@ than the core product.
 - `skills/ares/scripts/agent-surface.mjs`: agent-surface security and autonomy
   detection shared by the `/ares` snapshot and `src/evidence.mjs`/`src/analyzers/sec.mjs`;
   it must stay dependency-free and emit only booleans, counts, and paths
+- `src/sandbox.mjs`: throwaway copies and sandboxed command execution
+- `src/verify.mjs`, `src/bench.mjs`, `src/cli-runtime.mjs`: `ares verify` and `ares bench`
+- `src/runtime-evidence.mjs`: maps verification/benchmark records to evidence levels and caps
+- `src/stability.mjs`: aggregates repeated LLM judgments (`--runs`)
+- `calibration/`: reference archetypes and pinned real repos with expected bands
 - `test/*.test.mjs`: regression tests
 - `test/fixtures/*.json`: fixture definitions for synthetic repo scans
 - `scripts/smoke-cli.mjs`: CLI smoke test used in CI
@@ -102,5 +108,7 @@ than the core product.
 - Do not add sham configs just to inflate the score. ARES should reward useful repo hygiene, not box-checking.
 - Do not make recommendations that only fit web apps or backend services when the repo is a small CLI or library.
 - Do not hide breaking scoring changes inside broad refactors without tests.
+- Do not change calibration bands to make a failing test pass without saying why in the commit.
+- Do not execute repository code outside `src/sandbox.mjs`, and never from `/ares` or `--llm`.
 - Do not turn `/ares` into a thin wrapper around deterministic heuristics. The
   intelligence needs to stay in the assessment.

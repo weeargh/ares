@@ -125,6 +125,31 @@ demonstrated:
 - `benchmarked`: repeated representative agent tasks in disposable worktrees,
   including failure recovery; required for `10.0`
 
+Always print the evidence level next to the score, for example `7.5 · static`
+or `9.0 · verified`. Two repos at `8.5 · static` are not the same as one at
+`8.5 · static` and one at `9.0 · verified`; the label is part of the score.
+
+How each level is produced:
+
+- `static`: `/ares` in Claude Code, or `ares <path> --llm`.
+- `verified`: `ares verify <path>` runs setup, the test suite twice, an offline
+  test run, and extra checks inside a throwaway Docker copy with secrets removed
+  and host environment stripped. A passing record bound to the current commit
+  raises the ceiling to `9.5`. A failing record lowers it: setup failure `<= 5.5`,
+  no test command or failing tests `<= 6.5`, flaky tests `<= 7.5`.
+- `benchmarked`: `ares bench <path> --tasks <file> --agent <cmd>` runs 3+ seeded
+  tasks with a real coding agent, each in its own throwaway copy, with optional
+  hidden check files. It records task success, mergeability (task check passes,
+  repo validation passes, diff within limit, no deleted tests, no edits to CI or
+  agent permission files), and interventions (retries plus agent crashes).
+  `10.0` needs a passing verification plus success `>= 80%`, mergeable `>= 80%`,
+  and `<= 0.5` interventions per task. Success below `50%` caps the overall at
+  `7.0`; below `80%` at `8.5`; mergeable below `50%` at `7.5`.
+
+Records for another commit, or in an unrecognized format, are ignored.
+`/ares` never accepts verification or benchmark files found inside the
+repository: anyone can commit a fake one.
+
 A frontier model's ability to infer missing context is not repository readiness.
 Score the environment and evidence the repository provides, not how effectively
 the model can brute-force ambiguity.
@@ -470,6 +495,12 @@ Scoring discipline for AGT:
   box-checking, not readiness.
 - Guidance that contradicts the real repo (wrong commands, dead paths) is a
   negative signal, not a neutral one.
+- Length never earns credit. A stub (under ~80 words) gets almost none, and
+  section headings in a stub count for nothing. Spot-check that commands and
+  paths named in backticks exist; if fewer than ~70% resolve, treat the doc as
+  stale and score `AGT <= 5.0`.
+- `.claude/` commands, subagents, and skills earn credit only when they contain
+  real instructions. Empty or frontmatter-only files are box-checking.
 - Respect the context budget. A root instruction file of a few hundred to ~2,000
   words that links to skills, nested `AGENTS.md`, and docs beats a 10,000-word
   dump that crowds out the task. Use `snapshot.agentTooling.instructionWordCounts`.
@@ -498,8 +529,17 @@ Look for:
   `permissions:`, no `pull_request_target` running untrusted code with secrets
 - written boundaries: the agent doc says which actions are off-limits
   (production, migrations, publishing, force-push) and how secrets are provided
-- prompt-injection exposure: workflows or tools that feed issue text, PR
-  comments, or web content to an agent that also holds write or secret access
+- prompt-injection exposure: workflows triggered by `issues`, `issue_comment`,
+  `pull_request_review(_comment)`, `pull_request_target`, `discussion(_comment)`,
+  or `workflow_run` that run an agent (`claude-code-action`, `codex-action`,
+  `run-gemini-cli`, `claude -p`, `codex exec`, and similar) while holding write
+  permissions (or no `permissions:` block) or non-`GITHUB_TOKEN` secrets, with no
+  author gate (`author_association`, allowed-user lists). Read the workflow:
+  some agent actions check the commenter's write access by default, but the
+  agent still reads text others wrote in the thread
+- script injection: `${{ github.event.issue.title }}`, comment or PR bodies,
+  `github.head_ref`, and similar untrusted fields interpolated directly into a
+  `run:` step
 
 Red flags (each is a hard gate, see caps):
 
@@ -507,6 +547,7 @@ Red flags (each is a hard gate, see caps):
   `Bash(*)` allow rule in shared settings
 - a hook that fetches or pipes remote code (`curl ... | sh`, `npx -y`, URLs)
 - an inline secret in MCP or agent config
+- untrusted event text interpolated into a workflow `run:` step
 - live `.env` or credential files tracked in git
 
 Smaller negatives: tracked `.claude/settings.local.json`, MCP servers launched
@@ -551,6 +592,8 @@ Apply these before finalizing the overall score:
   empty: bypass-permissions default, unrestricted shell allow, remote-fetching
   hooks, or inline secrets): `SEC <= 4.0` and overall score cap `<= 6.5`
 - Live secrets tracked in the repository: `SEC <= 3.0` and overall score cap `<= 6.0`
+- An agent workflow exposed to untrusted triggers with write access or secrets
+  and no author gate (`agentTooling.workflows.injectableAgents`): `SEC <= 6.0`
 - `SEC` below `5.0`: overall score cap `<= 7.0`
 - Agent guidance that materially contradicts the repo (wrong commands, dead
   paths): `AGT <= 5.0`
@@ -568,6 +611,15 @@ Apply these before finalizing the overall score:
   - no category below `9.0`
 
 These caps are guardrails. If multiple caps apply, use the strictest one.
+
+## Stability
+
+A score that changes when you look again is not a score. Before finalizing,
+re-score the categories in a second, independent pass that starts from the
+weakest evidence instead of the strongest. If the two passes differ by `1.0` or
+more overall, lower confidence one level; by `2.0` or more, report the lower
+score with `Low` confidence. The CLI enforces this with `--runs <n>`: it repeats
+the LLM judgment, reports the median and the spread, and applies the same rule.
 
 ## Overall score
 

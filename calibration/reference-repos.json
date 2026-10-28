@@ -1,0 +1,65 @@
+{
+  "description": "Pinned public repositories with expected ARES bands. overall/categories are deterministic-scanner bands; llmOverall is checked only when ARES_LLM_COMMAND is set. Re-pin and re-band deliberately, in a reviewed change. Scanner bands were seeded at the 0.1.9 baseline +/- 0.75; add llmOverall bands after a reviewed LLM run.",
+  "repos": [
+    {
+      "name": "ares",
+      "url": "https://github.com/weeargh/ares.git",
+      "commit": "1ee55556a5ef425eaad9833270d452b495c7accc",
+      "expected": {
+        "overall": [5.15, 6.65],
+        "categories": {
+          "SEC": [5.75, 7.25],
+          "AGT": [6.45, 7.95]
+        }
+      }
+    },
+    {
+      "name": "ky",
+      "url": "https://github.com/sindresorhus/ky.git",
+      "commit": "3541888878c4d303a8bc2ad61815f4e048f55a5d",
+      "expected": {
+        "overall": [3.85, 5.35],
+        "categories": {
+          "SEC": [3.05, 4.55],
+          "AGT": [3.25, 4.75]
+        }
+      }
+    },
+    {
+      "name": "commander.js",
+      "url": "https://github.com/tj/commander.js.git",
+      "commit": "ba6d13ddb4243e5913367734f8c159089ffe7834",
+      "expected": {
+        "overall": [4.05, 5.55],
+        "categories": {
+          "SEC": [6.05, 7.55],
+          "AGT": [0, 1.35]
+        }
+      }
+    },
+    {
+      "name": "express",
+      "url": "https://github.com/expressjs/express.git",
+      "commit": "1c6f1b0fe4000977b9a7b4f34097e4d527dd9824",
+      "expected": {
+        "overall": [3.65, 5.15],
+        "categories": {
+          "SEC": [4.25, 5.75],
+          "AGT": [0, 0.75]
+        }
+      }
+    },
+    {
+      "name": "click",
+      "url": "https://github.com/pallets/click.git",
+      "commit": "2247b35ea1c47c727d7a06e51fa280e12a863ff6",
+      "expected": {
+        "overall": [3.65, 5.15],
+        "categories": {
+          "SEC": [5.25, 6.75],
+          "AGT": [0.45, 1.95]
+        }
+      }
+    }
+  ]
+}

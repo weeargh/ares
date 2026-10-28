@@ -136,6 +136,30 @@ ares . --md
 ares . --json --out ares-report.json
 ```
 
+## Verified and Benchmarked Scores
+
+Static review tops out at `8.5`. Every score is printed with its evidence
+level, for example `7.5 · static`, and higher levels need real runs:
+
+```bash
+ares verify .                     # setup + tests in a throwaway Docker copy -> ares-verify.json
+ares bench . --tasks ares-tasks.json --agent "claude -p --permission-mode acceptEdits" \
+  --pass-env ANTHROPIC_API_KEY    # seeded agent tasks -> ares-bench.json
+ares . --llm --runs 3 --verification ares-verify.json --benchmark ares-bench.json
+```
+
+- `verify` unlocks up to `9.5 · verified`. A failing setup or test run lowers
+  the score instead.
+- `bench` unlocks `10.0 · benchmarked` when agents succeed on `>= 80%` of
+  tasks, `>= 80%` are mergeable, and they need `<= 0.5` interventions per task.
+  See [docs/benchmark.md](docs/benchmark.md).
+- `--runs 3` repeats the LLM judgment, reports the spread, and lowers
+  confidence or the score when runs disagree.
+
+These are the only ARES commands that execute repository code. They run in
+throwaway copies with secret files removed and host environment variables
+stripped, inside Docker unless you pass `--sandbox host`.
+
 ## Rubric Categories
 
 ARES scores 11 categories:

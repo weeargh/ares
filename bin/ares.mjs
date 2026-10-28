@@ -7,6 +7,11 @@ import {
   getClaudePersonalSkillDir,
   installClaudeSkill,
 } from "../src/claude-skill.mjs";
+import {
+  readRuntimeRecord,
+  runBenchCommand,
+  runVerifyCommand,
+} from "../src/cli-runtime.mjs";
 import { collectEvidence } from "../src/evidence.mjs";
 import { runAssessmentLLM } from "../src/llm.mjs";
 import { KNOWN_REPO_TYPES, normalizeRepoType } from "../src/profile.mjs";
@@ -17,6 +22,7 @@ import {
   generateMarkdown,
   generateTerminal,
 } from "../src/report.mjs";
+import { gitHead } from "../src/sandbox.mjs";
 import { scan } from "../src/scanner.mjs";
 import { getCurrentVersion, maybeGetUpdateNotice } from "../src/update.mjs";
 
@@ -43,6 +49,19 @@ if (command === "install-skill") {
     console.error(
       `\x1b[31mError: Could not install Claude Code skill (${err.message}).\x1b[0m`,
     );
+    process.exit(1);
+  }
+}
+
+if (command === "verify" || command === "bench") {
+  try {
+    process.exit(
+      command === "verify"
+        ? runVerifyCommand(args.slice(1))
+        : runBenchCommand(args.slice(1)),
+    );
+  } catch (err) {
+    console.error(`\x1b[31mError: ${err.message}\x1b[0m`);
     process.exit(1);
   }
 }
@@ -75,6 +94,9 @@ if (
     ares <path> --md              Save deterministic markdown report
     ares <path> --json            Save deterministic JSON report
     ares <path> --llm             Judge repository evidence with your own LLM command
+    ares verify <path>            Run setup and tests in a throwaway sandbox (verified level)
+    ares bench <path> --tasks <f> --agent <cmd>
+                                  Run seeded agent tasks in throwaway copies (benchmarked level)
 
   ${"\x1b[1m"}Options:${"\x1b[0m"}
     --md                 Output markdown report (default: ares-report.md)
@@ -84,6 +106,19 @@ if (
     --type <repo-type>   Force repo type (${KNOWN_REPO_TYPES.filter((t) => t !== "auto").join(", ")})
     --llm                Use an external LLM command as the readiness judge
     --llm-cmd <command>  Command that reads the evidence prompt and writes assessment JSON
+    --runs <n>           Repeat the LLM judgment n times (1-5) and report the spread
+    --verification <f>   Verification record from "ares verify" (unlocks up to 9.5)
+    --benchmark <f>      Benchmark record from "ares bench" (unlocks 10.0 with verification)
+
+  ${"\x1b[1m"}verify / bench options:${"\x1b[0m"}
+    --sandbox docker|host  Isolation (default docker; host is a scrubbed, non-isolated process)
+    --setup / --test <cmd> Override detected setup and test commands
+    --check <cmd>          Extra check command (repeatable)
+    --image <image>        Container image (default picked per ecosystem)
+    --pass-env <NAMES>     Comma-separated env vars to pass through (for example an agent API key)
+    --timeout <seconds>    Per-command timeout (default 600)
+    --tasks <file>         Benchmark task file (bench only)
+    --agent <command>      Agent CLI that reads the task prompt on stdin (bench only)
     --quiet              Suppress terminal output
     -v, --version        Show current version
     -h, --help           Show this help
@@ -141,6 +176,11 @@ const llmCmdIdx = scanArgs.indexOf("--llm-cmd");
 const llmCommand =
   llmCmdIdx !== -1 ? scanArgs[llmCmdIdx + 1] : process.env.ARES_LLM_COMMAND;
 
+const runsIdx = scanArgs.indexOf("--runs");
+const runs = runsIdx !== -1 ? Number(scanArgs[runsIdx + 1]) : 1;
+const verificationIdx = scanArgs.indexOf("--verification");
+const benchmarkIdx = scanArgs.indexOf("--benchmark");
+
 const markdownOutFile = outFile && !outFile.endsWith(".json") ? outFile : null;
 const shouldSaveMarkdown = wantMd || !!markdownOutFile || wantLlm;
 
@@ -183,6 +223,18 @@ if (repoType && !normalizeRepoType(repoType)) {
   process.exit(1);
 }
 
+if (runsIdx !== -1 && !(Number.isInteger(runs) && runs >= 1 && runs <= 5)) {
+  console.error("\x1b[31mError: --runs must be an integer from 1 to 5.\x1b[0m");
+  process.exit(1);
+}
+
+if ((verificationIdx !== -1 || benchmarkIdx !== -1) && !wantLlm) {
+  console.error(
+    "\x1b[31mError: --verification and --benchmark apply to --llm assessments.\x1b[0m",
+  );
+  process.exit(1);
+}
+
 if (wantLlm && !llmCommand) {
   console.error(
     "\x1b[31mError: --llm requires --llm-cmd <command> or ARES_LLM_COMMAND.\x1b[0m",
@@ -210,6 +262,18 @@ if (wantLlm && result.scorable !== false) {
     evidence = collectEvidence(result);
     assessment = runAssessmentLLM(result, evidence, llmCommand, {
       timeoutMs: process.env.ARES_LLM_TIMEOUT_MS,
+      runs,
+      runtime: {
+        commit: gitHead(repoPath),
+        verification: readRuntimeRecord(
+          verificationIdx !== -1 ? scanArgs[verificationIdx + 1] : null,
+          "Verification",
+        ),
+        benchmark: readRuntimeRecord(
+          benchmarkIdx !== -1 ? scanArgs[benchmarkIdx + 1] : null,
+          "Benchmark",
+        ),
+      },
     });
   } catch (err) {
     console.error(
@@ -278,6 +342,9 @@ function findRepoPathArgument(inputArgs) {
     "--category",
     "--type",
     "--llm-cmd",
+    "--runs",
+    "--verification",
+    "--benchmark",
   ]);
 
   for (let index = 0; index < inputArgs.length; index++) {

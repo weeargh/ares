@@ -1,4 +1,9 @@
-import { getRatingForScore, STATIC_ASSESSMENT_MAX } from "./ratings.mjs";
+import {
+  EVIDENCE_LEVEL_CEILINGS,
+  formatScoreWithLevel,
+  getRatingForScore,
+} from "./ratings.mjs";
+import { evaluateRuntimeEvidence } from "./runtime-evidence.mjs";
 
 const CRITICAL_CATEGORIES = new Set(["MRC", "TEST", "ENV", "MOD", "AGT"]);
 const CONFIDENCE_LEVELS = new Set(["High", "Medium", "Low"]);
@@ -9,7 +14,12 @@ const TASK_CEILINGS = new Set([
   "autonomous",
 ]);
 
-export function finalizeAssessment(rawAssessment, scanResult, evidence) {
+export function finalizeAssessment(
+  rawAssessment,
+  scanResult,
+  evidence,
+  runtime = {},
+) {
   if (!rawAssessment || typeof rawAssessment !== "object") {
     throw new Error("LLM assessment must be a JSON object");
   }
@@ -66,6 +76,16 @@ export function finalizeAssessment(rawAssessment, scanResult, evidence) {
         score = 3;
         appliedCaps.push(
           "SEC capped at 3.0 because live env files are present and not git-ignored.",
+        );
+      }
+      if (
+        code === "SEC" &&
+        (evidence.capabilities?.injectableAgentWorkflows || []).length > 0 &&
+        score > 6
+      ) {
+        score = 6;
+        appliedCaps.push(
+          "SEC capped at 6.0 because an agent workflow reads untrusted issue, comment, or PR text while holding write access or secrets.",
         );
       }
       if (code === "SEC" && unsafeAgentConfig.length > 0 && score > 4) {
@@ -231,10 +251,36 @@ export function finalizeAssessment(rawAssessment, scanResult, evidence) {
     );
   }
 
+  const runtimeEvidence = evaluateRuntimeEvidence(runtime);
+  for (const { cap, reason } of runtimeEvidence.caps) {
+    overallScore = applyCap(overallScore, cap, reason, appliedCaps);
+  }
+
+  // 9.0+ needs strength everywhere, not just a high average.
+  const secScore = categoryScores.get("SEC");
+  if (
+    overallScore >= 9 &&
+    (criticalScores.some((score) => score < 8.5) ||
+      (secScore !== undefined && secScore < 8) ||
+      categories.some((category) => category.score < 7.5))
+  ) {
+    overallScore = applyCap(
+      overallScore,
+      8.5,
+      "9.0+ requires critical categories at 8.5+, SEC at 8.0+, and no category below 7.5.",
+      appliedCaps,
+    );
+  }
+
+  const evidenceLevel = runtimeEvidence.level;
+  const preCeilingScore = overallScore;
+  const ceiling = EVIDENCE_LEVEL_CEILINGS[evidenceLevel];
   overallScore = applyCap(
     overallScore,
-    STATIC_ASSESSMENT_MAX,
-    "Static inspection cannot prove autonomous task completion; verified or benchmark evidence is required above 8.5.",
+    ceiling,
+    evidenceLevel === "static"
+      ? "Static inspection cannot prove autonomous task completion; verified or benchmark evidence is required above 8.5."
+      : `A ${evidenceLevel} assessment is limited to ${ceiling.toFixed(1)}; 10.0 requires a benchmark that meets the bar.`,
     appliedCaps,
   );
 
@@ -258,8 +304,12 @@ export function finalizeAssessment(rawAssessment, scanResult, evidence) {
 
   return {
     schemaVersion: 1,
-    assessmentMode: "static-llm",
+    assessmentMode: `${evidenceLevel}-llm`,
+    evidenceLevel,
     overallScore,
+    scoreLabel: formatScoreWithLevel(overallScore, evidenceLevel),
+    preCeilingScore,
+    runtimeNotes: runtimeEvidence.notes,
     modelOverallScore,
     weightedCategoryAverage: weightedAverage,
     rating: getRatingForScore(overallScore),

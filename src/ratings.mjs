@@ -1,5 +1,17 @@
 export const STATIC_ASSESSMENT_MAX = 8.5;
 
+// Evidence level sets the highest overall score an assessment can claim.
+export const EVIDENCE_LEVEL_CEILINGS = {
+  static: STATIC_ASSESSMENT_MAX,
+  verified: 9.5,
+  benchmarked: 10,
+};
+
+export function formatScoreWithLevel(score, level = "static") {
+  if (typeof score !== "number") return "n/a";
+  return `${score.toFixed(1)} · ${level}`;
+}
+
 export const RATING_BANDS = [
   {
     min: 10.0,

@@ -2,7 +2,9 @@
 
 ## Executive Summary
 
-- **Overall Score:** `<score>/10`
+- **Overall Score:** `<score>/10 · <static | verified | benchmarked>`
+- **Before Evidence Ceiling:** `<score the evidence supports before the level cap, or same>`
+- **Stability:** `<second-pass score and spread, and any confidence change>`
 - **Rating:** `<rating>`
 - **ARES Version:** `ARES <version>`
 - **Repo Type:** `<repo-type>`

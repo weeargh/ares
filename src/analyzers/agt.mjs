@@ -1,4 +1,21 @@
-import { fileExists, mdHasSections, readFile } from "../utils.mjs";
+import { fileExists, mdHasSections, readFile, readJSON } from "../utils.mjs";
+
+const STUB_WORDS = 80;
+const CONTEXT_BUDGET_WORDS = 3000;
+const NON_SCRIPT_SUBCOMMANDS = new Set([
+  "install",
+  "i",
+  "ci",
+  "add",
+  "exec",
+  "dlx",
+  "x",
+  "create",
+  "init",
+  "publish",
+  "version",
+  "link",
+]);
 
 export function analyzeAGT(ctx) {
   const { repoPath, files } = ctx;
@@ -15,16 +32,20 @@ export function analyzeAGT(ctx) {
   );
   if (agentDoc) {
     const content = readFile(repoPath, agentDoc);
-    const wordCount = content ? content.split(/\s+/).length : 0;
+    const wordCount = content ? content.split(/\s+/).filter(Boolean).length : 0;
+    const isStub = wordCount < STUB_WORDS;
 
     findings.push({
       signal: "agent_doc_exists",
       value: true,
-      impact: 2.5,
-      detail: `${agentDoc} found (${wordCount} words)`,
+      impact: isStub ? 0.5 : 2.5,
+      detail: isStub
+        ? `${agentDoc} is a stub (${wordCount} words)`
+        : `${agentDoc} found (${wordCount} words)`,
     });
 
-    if (content) {
+    // A stub gets no section credit, however many headings it lists.
+    if (content && !isStub) {
       const sections = mdHasSections(content, [
         "build",
         "test",
@@ -101,18 +122,33 @@ export function analyzeAGT(ctx) {
           : `${agentDoc} missing common task workflows`,
       });
 
+      // Length is never rewarded; past the context budget it costs.
       findings.push({
-        signal: "agent_doc_depth",
+        signal: "agent_doc_size",
         value: wordCount,
+        impact: wordCount > CONTEXT_BUDGET_WORDS ? -0.5 : 0,
+        detail:
+          wordCount > CONTEXT_BUDGET_WORDS
+            ? `${agentDoc} is ${wordCount} words; over ${CONTEXT_BUDGET_WORDS} it crowds the task out of context`
+            : `${agentDoc} is ${wordCount} words (within context budget)`,
+      });
+
+      const accuracy = checkReferences(repoPath, files, content);
+      findings.push({
+        signal: "agent_doc_accuracy",
+        value: accuracy,
         impact:
-          wordCount > 1000
-            ? 0.75
-            : wordCount > 500
-              ? 0.5
-              : wordCount > 200
-                ? 0.25
+          accuracy.total < 3
+            ? 0
+            : accuracy.ratio >= 0.9
+              ? 0.75
+              : accuracy.ratio < 0.7
+                ? -1
                 : 0,
-        detail: `${agentDoc} depth: ${wordCount} words (${wordCount > 1000 ? "comprehensive" : wordCount > 500 ? "decent" : wordCount > 200 ? "basic" : "minimal"})`,
+        detail:
+          accuracy.total < 3
+            ? `${agentDoc} references too few concrete commands or paths to verify`
+            : `${accuracy.resolved}/${accuracy.total} commands and paths in ${agentDoc} resolve${accuracy.missing.length ? ` (missing: ${accuracy.missing.slice(0, 3).join(", ")})` : ""}`,
       });
     }
   } else {
@@ -121,6 +157,26 @@ export function analyzeAGT(ctx) {
       value: false,
       impact: 0,
       detail: "No CLAUDE.md or AGENTS.md found",
+    });
+  }
+
+  // ── Claude Code toolkit: credit substance, not folders ─────────────────
+  const toolkitFiles = files.filter((file) =>
+    /^\.claude\/(commands|agents|skills)\/.+\.md$/i.test(file),
+  );
+  const substantive = toolkitFiles.filter(
+    (file) =>
+      stripFrontmatter(readFile(repoPath, file) || "").trim().length >= 200,
+  );
+  if (toolkitFiles.length > 0) {
+    findings.push({
+      signal: "claude_toolkit",
+      value: { files: toolkitFiles.length, substantive: substantive.length },
+      impact: substantive.length > 0 ? 0.5 : 0,
+      detail:
+        substantive.length > 0
+          ? `${substantive.length}/${toolkitFiles.length} .claude/ commands, subagents, or skills have real content`
+          : `${toolkitFiles.length} .claude/ toolkit file(s), all stubs; no credit`,
     });
   }
 
@@ -250,4 +306,61 @@ export function analyzeAGT(ctx) {
     findings,
     recommendations,
   };
+}
+
+// Checks inline-code commands and paths in the agent doc against the repo, so
+// guidance that names dead scripts or paths stops earning credit.
+function checkReferences(repoPath, files, content) {
+  const scripts = readJSON(repoPath, "package.json")?.scripts || null;
+  const makefile = readFile(repoPath, "Makefile") || "";
+  const spans = [...content.matchAll(/`([^`\n]+)`/g)].map((match) =>
+    match[1].trim(),
+  );
+  const checked = new Map();
+
+  for (const span of spans) {
+    const npm = span.match(/^(npm|pnpm|yarn|bun)\s+(?:run\s+)?([\w:.-]+)/);
+    if (npm && scripts && !NON_SCRIPT_SUBCOMMANDS.has(npm[2])) {
+      checked.set(span, Boolean(scripts[npm[2]]));
+      continue;
+    }
+    const make = span.match(/^make\s+([\w.-]+)/);
+    if (make) {
+      checked.set(
+        span,
+        new RegExp(`^${make[1].replace(/[.]/g, "\\.")}\\s*:`, "m").test(
+          makefile,
+        ),
+      );
+      continue;
+    }
+    const looksLikePath =
+      /^[\w.@-]+(\/[\w.@-]+)+\/?$/.test(span) ||
+      /^[\w-]+\.(mjs|js|ts|tsx|py|go|rs|json|ya?ml|toml|md)$/.test(span);
+    if (looksLikePath && !span.includes("://")) {
+      const target = span.replace(/\/$/, "");
+      checked.set(
+        span,
+        files.includes(target) ||
+          files.some(
+            (file) =>
+              file.startsWith(`${target}/`) ||
+              (!target.includes("/") && file.endsWith(`/${target}`)),
+          ),
+      );
+    }
+  }
+
+  const missing = [...checked].filter(([, ok]) => !ok).map(([span]) => span);
+  const total = checked.size;
+  return {
+    total,
+    resolved: total - missing.length,
+    ratio: total === 0 ? 0 : (total - missing.length) / total,
+    missing,
+  };
+}
+
+function stripFrontmatter(text) {
+  return text.replace(/^---\n[\s\S]*?\n---\n?/, "");
 }

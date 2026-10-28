@@ -13,10 +13,19 @@ assessment is capped at `8.5`; `9.0+` requires verified execution evidence and
 
 - `static`: repository files, history, topology, configurations, contradictions,
   and semantic inspection; maximum `8.5`
-- `verified`: observed install, build, lint, test, or run results in an isolated
-  environment; eligible for `9.0-9.5`
-- `benchmarked`: repeated representative tasks in disposable worktrees,
-  including failure recovery; required for `10.0`
+- `verified`: `ares verify` observed setup, repeated test runs, an offline test
+  run, and checks in a throwaway sandbox; eligible for `9.0-9.5`
+- `benchmarked`: `ares bench` ran 3+ seeded agent tasks in throwaway copies and
+  met the success, mergeability, and intervention bar; required for `10.0`
+
+Every score is printed with its level, for example `7.5 · static`. LLM-mode
+reports also show the score before the level ceiling, so two repos capped at
+`8.5 · static` stay distinguishable. Thresholds and caps live in
+`src/runtime-evidence.mjs`; see [benchmark.md](benchmark.md) for the task format.
+
+`--runs <n>` repeats the LLM judgment. ARES reports the median, the per-run
+scores, and the spread. A spread of `1.0+` lowers confidence one level; `2.0+`
+uses the lowest run score with `Low` confidence (`src/stability.mjs`).
 
 The user's frontier model is the judge in LLM mode. Deterministic findings are
 priors, not fixed scores. The model must cite repository evidence, and ARES then
@@ -487,14 +496,18 @@ Signals:
 
 - Canonical agent doc (`CLAUDE.md`, `AGENTS.md`):
   - `+2.5` if present
+  - `+0.5` instead if it is a stub (`< 80` words); stubs get no section credit
 - Agent doc includes commands: `+1`
 - Agent doc includes patterns/conventions: `+1`
 - Agent doc includes anti-patterns: `+0.5`
 - Agent doc includes common workflows/examples: `+0.5`
-- Agent doc depth:
-  - `+0.75` if `> 1000` words
-  - `+0.5` if `> 500`
-  - `+0.25` if `> 200`
+- Agent doc size: `-0.5` above `3000` words (length is never rewarded)
+- Agent doc accuracy (backticked `npm`/`pnpm`/`yarn`/`bun` scripts, `make`
+  targets, and paths checked against the repo, when at least 3 are named):
+  - `+0.75` if `>= 90%` resolve
+  - `-1` if `< 70%` resolve
+- `.claude/` commands, subagents, or skills: `+0.5` only if at least one has
+  `>= 200` characters of real content; stub-only toolkits earn nothing
 - Cursor rules: `+0.25`
 - Copilot instructions: `+0.25`
 - Multi-agent support (2+ instruction systems): `+0.25`
@@ -537,14 +550,35 @@ Signals:
   - secret scanning (gitleaks, trufflehog, detect-secrets, ggshield): `+1`
 - Lockfile: `+1` if present, `-0.5` if absent
 - Dependency automation: `+0.5`
+- Agent workflows on untrusted triggers (`issues`, `issue_comment`,
+  `pull_request_target`, review and discussion events, `workflow_run`):
+  - `-1.5` each (max `-3`) when they hold write access or secrets with no
+    author gate
+  - `+0.5` if every agent workflow is scoped or gated
+- Untrusted event fields interpolated into a `run:` step: unsafe config flag
+  (`-2`, SEC ceiling `4.0`)
 - Agent doc states security or destructive-action boundaries: `+0.5`
 - `SECURITY.md`: `+0.25`
 
 LLM-mode gates (`src/gates.mjs`):
 
+- Scanner SEC ceilings match the gates: live env files `3.0`, unsafe config
+  `4.0`, injectable agent workflow `6.0`
 - Unsafe committed agent config: `SEC <= 4.0`, overall `<= 6.5`
+- Injectable agent workflow: `SEC <= 6.0`
 - Live env files present and not git-ignored: `SEC <= 3.0`, overall `<= 6.0`
 - `SEC < 5.0`: overall `<= 7.0`
+
+## Calibration
+
+`calibration/archetypes.mjs` defines synthetic reference repos (fragile,
+practical, strong, unsafe agent config, injectable agent workflow, gamed agent
+doc) with expected bands and orderings that must always hold, for example
+"strong AGT > gamed AGT". `npm test` enforces them. `npm run calibrate --
+--repos` also scores the pinned public repos in
+`calibration/reference-repos.json`; with `ARES_LLM_COMMAND` set it checks
+`llmOverall` bands too. Change bands only in a reviewed commit that explains
+why.
 
 ## Monorepos
 

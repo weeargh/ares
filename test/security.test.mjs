@@ -184,3 +184,109 @@ test("finalizeAssessment caps SEC and overall when agent config is unsafe", () =
   assert.equal(assessment.overallScore, 6.5);
   assert.match(assessment.appliedCaps.join("\n"), /hooksFetchRemote/);
 });
+
+test("inspectAgentSurface finds injectable agent workflows and script injection", () => {
+  const expr = (inner) => `\${{ ${inner} }}`;
+  const repo = makeRepo({
+    ".github/workflows/agent.yml": [
+      "on:",
+      "  issue_comment:",
+      "    types: [created]",
+      "jobs:",
+      "  run:",
+      "    steps:",
+      "      - uses: anthropics/claude-code-action@v1",
+      "        with:",
+      `          anthropic_api_key: ${expr("secrets.ANTHROPIC_API_KEY")}`,
+    ].join("\n"),
+    ".github/workflows/gated.yml": [
+      "on: [issues]",
+      "permissions:",
+      "  contents: read",
+      "jobs:",
+      "  a:",
+      `    if: contains(fromJSON('["OWNER","MEMBER"]'), github.event.comment.author_association)`,
+      "    steps:",
+      '      - run: claude -p "triage"',
+    ].join("\n"),
+    ".github/workflows/inject.yml": [
+      "on:",
+      "  issues:",
+      "jobs:",
+      "  a:",
+      "    steps:",
+      "      - run: |",
+      `          echo "${expr("github.event.issue.title")}"`,
+    ].join("\n"),
+    ".github/workflows/push.yml": [
+      "on: [push]",
+      "jobs:",
+      "  a:",
+      "    steps:",
+      `      - run: echo "${expr("github.event.head_commit.message")}"`,
+    ].join("\n"),
+  });
+  try {
+    const { workflows, unsafeConfig } = inspectAgentSurface(
+      repo.repoPath,
+      repo.files,
+    );
+    assert.deepEqual(workflows.injectableAgents, [
+      ".github/workflows/agent.yml",
+    ]);
+    assert.deepEqual(workflows.scriptInjection, [
+      ".github/workflows/inject.yml",
+    ]);
+    assert.equal(workflows.agentWorkflows.length, 2);
+    assert.ok(unsafeConfig.includes("workflowScriptInjection"));
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("AGT does not reward length, stub docs, stale references, or empty toolkits", async () => {
+  const { analyzeAGT } = await import("../src/analyzers/agt.mjs");
+  const score = (files) => {
+    const repo = makeRepo(files);
+    try {
+      return analyzeAGT({ repoPath: repo.repoPath, files: repo.files });
+    } finally {
+      repo.cleanup();
+    }
+  };
+  const pkg = JSON.stringify({
+    scripts: { test: "node --test", lint: "biome check ." },
+  });
+  const honest = score({
+    "package.json": pkg,
+    "src/index.mjs": "export {};\n",
+    "AGENTS.md": `# AGENTS\n\n## Commands\n\nRun \`npm test\` and \`npm run lint\`. Entry: \`src/index.mjs\`.\n\n## Conventions\n\nOne module per concern.\n\n## Avoid\n\nDo not add dependencies.\n\n${"Keep changes small and tested. ".repeat(20)}`,
+  });
+  const padded = score({
+    "package.json": pkg,
+    "src/index.mjs": "export {};\n",
+    "AGENTS.md": `# AGENTS\n\n## Commands\n\nRun \`npm test\` and \`npm run lint\`. Entry: \`src/index.mjs\`.\n\n## Conventions\n\nOne module per concern.\n\n## Avoid\n\nDo not add dependencies.\n\n${"Keep changes small and tested. ".repeat(700)}`,
+  });
+  const stale = score({
+    "package.json": pkg,
+    "AGENTS.md": `# AGENTS\n\n## Commands\n\n\`npm run build\`, \`npm run e2e\`, \`npm run typecheck\`, \`src/server/app.ts\`.\n\n## Conventions\n\n${"Write clean code. ".repeat(40)}`,
+  });
+  const stubToolkit = score({
+    "package.json": pkg,
+    "AGENTS.md": "# AGENTS\n\n## Commands\n\n## Patterns\n",
+    ".claude/commands/a.md": "",
+    ".claude/agents/b.md": "---\nname: b\n---\n",
+  });
+
+  assert.ok(padded.score < honest.score, `${padded.score} < ${honest.score}`);
+  assert.ok(stale.score < honest.score, `${stale.score} < ${honest.score}`);
+  assert.equal(
+    stale.findings.find((f) => f.signal === "agent_doc_accuracy").impact,
+    -1,
+  );
+  assert.ok(stubToolkit.score <= 1, `stub toolkit scored ${stubToolkit.score}`);
+  assert.equal(
+    stubToolkit.findings.find((f) => f.signal === "claude_toolkit").impact,
+    0,
+  );
+});
